@@ -1922,7 +1922,7 @@ bool checkForFirmwareUpdate() {
 
     case HTTP_UPDATE_OK:
       for (int i=20;i>=0;i--) {
-        showUpdateCompleteScreen(msgTitle,"The firmware update has completed successfully.","For more information visit the URL below:","github.com/gadec-uk/departures-board/releases",i,true);
+        showUpdateCompleteScreen(msgTitle,"The firmware update has completed successfully.","For more information visit the URL below:","github.com/RussellJoyce/departures-board/releases",i,true);
         delay(1000);
       }
       ESP.restart();

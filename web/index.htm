@@ -181,7 +181,7 @@
           <div>
             <div class="form-text">Find bus stop ATCO codes at <a href="https://bustimes.org/search"
                 target="_blank">bustimes.org</a>. Tap <a
-                href="https://github.com/gadec-uk/departures-board/#bus-stop-atco-codes" target="_blank">here</a> for
+                href="https://github.com/RussellJoyce/departures-board/#bus-stop-atco-codes" target="_blank">here</a> for
               full instructions.</div>
           </div>
         </div>
@@ -759,7 +759,7 @@
                   <input id="customTZ" type="text" maxlength="75"
                     placeholder="Enter the POSIX time zone string or leave blank for UK" class="form-control">
                   <div class="form-text">Enter the exact POSIX time zone. Tap <a
-                      href="https://github.com/gadec-uk/departures-board/#custom-time-zones" target="_blank">here</a> for
+                      href="https://github.com/RussellJoyce/departures-board/#custom-time-zones" target="_blank">here</a> for
                     help.</div>
                 </div>
 
@@ -1056,7 +1056,7 @@
     const MAX_BUS_ATCOS=10;
     const sysErr="System Error";
     const sysName="Departures Board"
-    const githubRepo="https://api.github.com/repos/gadec-uk/departures-board/releases/latest"
+    const githubRepo="https://api.github.com/repos/RussellJoyce/departures-board/releases/latest"
 
     const lineDirectionMap = {
       "bakerloo": {inbound:"Southbound",outbound:"Northbound"},
@@ -1622,7 +1622,7 @@
         if (contentType === "application/json") {
           const jsonInfo = await response.json();
           appState.firmwareVersion = jsonInfo.firmware || "";
-          elements.fwinfo.innerHTML = '<a href="https://github.com/gadec-uk/departures-board/releases" target="_blank">Firmware: ' + appState.firmwareVersion + '</a>';
+          elements.fwinfo.innerHTML = '<a href="https://github.com/RussellJoyce/departures-board/releases" target="_blank">Firmware: ' + appState.firmwareVersion + '</a>';
           appState.voices = jsonInfo.voices ?? 0;
           for (let v = 0; v < appState.voices; v++) {
             const option = document.createElement("option");
