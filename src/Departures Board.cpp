@@ -648,7 +648,7 @@ void progressBar(const char *text, int percent) {
 
 void drawFirmware() {
   char firmware[16];
-  sprintf(firmware,"B%d.%d-W%d.%d",VERSION_MAJOR,VERSION_MINOR,WEBAPPVER_MAJOR,WEBAPPVER_MINOR);
+  sprintf(firmware,"B%d.%d.%d-W%d.%d.%d",VERSION_MAJOR,VERSION_MINOR,VERSION_EXTRA,WEBAPPVER_MAJOR,WEBAPPVER_MINOR,WEBAPPVER_EXTRA);
    u8g2.drawStr(0,53,firmware);
 }
 
@@ -1191,7 +1191,7 @@ void checkPostWebUpgrade() {
 
   if (prevFirmware[0]) {
     sscanf(prevFirmware,"%*[^ -]-%s",prevGUI);
-    sprintf(currentGUI,"W%d.%d",WEBAPPVER_MAJOR,WEBAPPVER_MINOR);
+    sprintf(currentGUI,"W%d.%d.%d",WEBAPPVER_MAJOR,WEBAPPVER_MINOR,WEBAPPVER_EXTRA);
     if (strcmp(prevGUI,currentGUI)) {
       // clean up old/dev files
       progressBar("Cleaning up following upgrade",45);
@@ -1403,7 +1403,7 @@ void resetLocationIds() {
 }
 
 void saveFirmwareInfo() {
-  String fw = "{\"fw\":\"B" + String(VERSION_MAJOR) + "." + String(VERSION_MINOR) + "-W" + String(WEBAPPVER_MAJOR) + "." + String(WEBAPPVER_MINOR) + "\"}";
+  String fw = "{\"fw\":\"B" + String(VERSION_MAJOR) + "." + String(VERSION_MINOR) + "." + String(VERSION_EXTRA) + "-W" + String(WEBAPPVER_MAJOR) + "." + String(WEBAPPVER_MINOR) + "." + String(WEBAPPVER_EXTRA) + "\"}";
   saveFile("/fw.json",fw);
 }
 
@@ -1862,10 +1862,17 @@ void wmConfigModeCallback (WiFiManager *myWiFiManager) {
  * Firmware / Web GUI Update functions
 */
 bool isFirmwareUpdateAvailable() {
-  int releaseMajor = ghUpdate.releaseId.substring(1,ghUpdate.releaseId.indexOf(".")).toInt();
-  int releaseMinor = ghUpdate.releaseId.substring(ghUpdate.releaseId.indexOf(".")+1,ghUpdate.releaseId.indexOf("-")).toInt();
+  int firstPoint = ghUpdate.releaseId.indexOf('.');
+  int secondPoint = ghUpdate.releaseId.indexOf('.', firstPoint + 1);
+  int dash = ghUpdate.releaseId.indexOf('-');
+
+  int releaseMajor = ghUpdate.releaseId.substring(1, firstPoint).toInt();
+  int releaseMinor = ghUpdate.releaseId.substring(firstPoint + 1, secondPoint).toInt();
+  int releaseExtra = ghUpdate.releaseId.substring(secondPoint + 1, dash).toInt();
+
   if (VERSION_MAJOR > releaseMajor) return false;
-  if ((VERSION_MAJOR == releaseMajor) && (VERSION_MINOR >= releaseMinor)) return false;
+  if ((VERSION_MAJOR == releaseMajor) && (VERSION_MINOR > releaseMinor)) return false;
+  if ((VERSION_MAJOR == releaseMajor) && (VERSION_MINOR == releaseMinor) && (VERSION_EXTRA >= releaseExtra)) return false;
   return true;
 }
 
@@ -2709,7 +2716,7 @@ void handleInfo(AsyncWebServerRequest *request) {
 
   sprintf(sysUptime,"%d days, %d hrs, %d min", days,hours,minutes);
 
-  String message = "Free Heap: " + String(ESP.getFreeHeap()) + "\nMin Heap: " + String(ESP.getMinFreeHeap()) + "\nLargest free block: " + String(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)) + "\nHostname: " + String(hostname) + "\nFirmware version: v" + String(VERSION_MAJOR) + "." + String(VERSION_MINOR) + " " + getBuildTime() + "\nSystem uptime: " + String(sysUptime) + "\nFree LittleFS space: " + String(LittleFS.totalBytes() - LittleFS.usedBytes());
+  String message = "Free Heap: " + String(ESP.getFreeHeap()) + "\nMin Heap: " + String(ESP.getMinFreeHeap()) + "\nLargest free block: " + String(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)) + "\nHostname: " + String(hostname) + "\nFirmware version: v" + String(VERSION_MAJOR) + "." + String(VERSION_MINOR) + "." + String(VERSION_EXTRA) + " " + getBuildTime() + "\nSystem uptime: " + String(sysUptime) + "\nFree LittleFS space: " + String(LittleFS.totalBytes() - LittleFS.usedBytes());
   message+="\nCore Plaform: " + String(ESP.getCoreVersion()) + "\nCPU speed: " + String(ESP.getCpuFreqMHz()) + "MHz\nCPU Temperature: " + String(temperatureRead()) + "\nWiFi network: " + String(WiFi.SSID()) + "\nWiFi signal strength: " + String(WiFi.RSSI()) + "dB";
 
   sprintf(sysUptime,"%02d:%02d:%02d %02d/%02d/%04d",timeinfo.tm_hour,timeinfo.tm_min,timeinfo.tm_sec,timeinfo.tm_mday,timeinfo.tm_mon+1,timeinfo.tm_year+1900);
@@ -2767,7 +2774,7 @@ void handleRoot(AsyncWebServerRequest *request) {
 
 // Send the firmware version to the client (called from index.htm)
 void handleFirmwareInfo(AsyncWebServerRequest *request) {
-  String response = "{\"firmware\":\"B" + String(VERSION_MAJOR) + "." + String(VERSION_MINOR) + "-W" + String(WEBAPPVER_MAJOR) + "." + String(WEBAPPVER_MINOR) + "\",\n\"voices\":" + (audioInitialised?2:0) + "}";
+  String response = "{\"firmware\":\"B" + String(VERSION_MAJOR) + "." + String(VERSION_MINOR) + "." + String(VERSION_EXTRA) + "-W" + String(WEBAPPVER_MAJOR) + "." + String(WEBAPPVER_MINOR) + "." + String(WEBAPPVER_EXTRA) + "\",\n\"voices\":" + (audioInitialised?2:0) + "}";
 
   request->send(200,contentTypeJson,response);
 }
