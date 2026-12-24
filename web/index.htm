@@ -2431,11 +2431,11 @@
         }
 
         const parseVersion = (str) => {
-          const match = str.match(/B(\d+)\.(\d+)-W(\d+)\.(\d+)/);
+          const match = str.match(/B(\d+)\.(\d+)\.(\d+)-W(\d+)\.(\d+)\.(\d+)/);
           return match
             ? {
-              B: { major: Number(match[1]), minor: Number(match[2]) },
-              W: { major: Number(match[3]), minor: Number(match[4]) }
+              B: { major: Number(match[1]), minor: Number(match[2]), extra: Number(match[3]) },
+              W: { major: Number(match[4]), minor: Number(match[5]), extra: Number(match[6]) }
             }
             : null;
         };
@@ -2444,7 +2444,10 @@
           if (latest.major !== current.major) {
             return latest.major > current.major;
           }
-          return latest.minor > current.minor;
+          if (latest.minor !== current.minor) {
+            return latest.minor > current.minor;
+          }
+          return latest.extra > current.extra;
         };
 
         const latest = parseVersion(latestTag);
