@@ -84,6 +84,6 @@ class swanageDataClient: public JsonListenerGS {
     public:
         swanageDataClient(swanageStation *station, sharedBufferSpace *sharedBuffer);
         int timeDiff(const char *scheduled, const char *actual);
-        int fetchDepartures(rdStation *station, const char *stationId, bool includeCallingTimes);
+        int fetchDepartures(rdStation *station, const char *stationId, const char *stationName, bool includeCallingTimes);
         void loadDepartures(rdStation *station);
 };

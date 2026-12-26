@@ -355,7 +355,7 @@ bool swanageDataClient::split_location(const char *src, const char *joiner, char
 //
 // Fetches the Departure Board data
 //
-int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId, bool includeCallingTimes)
+int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId, const char *stationName, bool includeCallingTimes)
 {
     unsigned long perfTimer = millis();
     bool bChunked = false;
@@ -444,7 +444,7 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
                 else if (line.indexOf("404") > 0)
                 {
                     // Treat 404 as no services for this station/date
-                    // TODO: Add station name
+                    strlcpy(xStation->location, stationName, sizeof(xStation->location));
                     return UPD_SUCCESS;
                 }
                 else

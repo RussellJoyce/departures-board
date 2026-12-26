@@ -4429,7 +4429,7 @@ void fetchDeparturesTask(void *pvParameters) {
             nextDataUpdate = millis() + BUSDATAUPDATEINTERVAL;
             break;
           case MODE_SWANAGE:
-            lastUpdateResult = swanageData.fetchDepartures(&station,locationCode,showCallingTimes);
+            lastUpdateResult = swanageData.fetchDepartures(&station,locationCode,locationName,showCallingTimes);
             nextDataUpdate = millis() + SWANAGEDATAUPDATEINTERVAL;
             break;
         }
