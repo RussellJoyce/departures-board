@@ -974,8 +974,8 @@
       busFilterOK: true,
       swanageStations: {},
       swanageStationSelected: false,
-      swanageStationName: "",
-      swanageStationId: "",
+      swanageName: "",
+      swanageId: "",
       boardMode: 0, //0=Rail, 1=Tube, 2=Bus, 3=Swanage
       appKey: "",
       callingStationSelected: false,
@@ -1843,7 +1843,7 @@
       show("rdgAtt", rail && appState.dataSource == 1);
       show("optBuses", rail);
       show("optShowServiceMsgs", rail || tube);
-      show("optRailOnlySection", rail);
+      show("optRailOnlySection", rail || swanage);
       show("optShowLastSeen", rail && (appState.dataSource == 0 || appState.validRdgServiceToken));
       show("optShowFullMsgs", rail || tube);
       show("optShowClockNoServices", rail || swanage);
@@ -1879,7 +1879,7 @@
         (rail && appState.stationName) ||
         (tube && appState.tubeName) ||
         (bus && appState.busIdOK) ||
-        (swanage && appState.swanageStationName)
+        (swanage && appState.swanageName)
       ) {
         enableSave(true);
       } else {
@@ -1945,8 +1945,8 @@
             config.busFilter = appState.busFilter;
             config.filter = appState.busFilter ? `Services: ${appState.busFilter}` : "";
         } else if (appState.boardMode === 3) { // Swanage Railway
-            config.name = appState.swanageStationName;
-            config.crs = appState.swanageStationId;
+            config.name = appState.swanageName;
+            config.swanageId = appState.swanageId;
             // Currently hard-coded to Swanage Station
             config.lat = 50.609973;
             config.lon = -1.960260;
@@ -2049,8 +2049,8 @@
       appState.busIdOK = appState.busId.length > 0 && appState.busName.length > 0;
       appState.busFilter = s.busFilter || "";
 
-      appState.swanageStationName = s.swanageStationName || "";
-      appState.swanageStationId = s.swanageStationId || "";
+      appState.swanageName = s.swanageName || "";
+      appState.swanageId = s.swanageId || "";
 
       appState.boardMode = s.mode ?? (s.tube != undefined ? (s.tube ? 1 : 0) : 0);
       delete s.tube;
@@ -2070,7 +2070,7 @@
       elements.tubeDirectionFilter.value = appState.tubeDirection;
       elements.busAtco.value = appState.busId;
       elements.busFilter.value = appState.busFilter;
-      elements.searchNameSwanage.value = appState.swanageStationName;
+      elements.searchNameSwanage.value = appState.swanageName;
       elements.brightness.value = s.brightness ?? 50;
       elements.brightnessNight.value = s.brightnessNight ?? 20;
       const pct = (elements.brightness.value / 255) * 100;
@@ -2248,8 +2248,8 @@
 
     function handleSwanageStationSelected(item) {
       appState.swanageStationSelected = true;
-      appState.swanageStationName = item.stationName;
-      appState.swanageStationId = item.stationID;
+      appState.swanageName = item.stationName;
+      appState.swanageId = item.stationID;
       enableSave(true);
     }
 
@@ -2279,7 +2279,7 @@
 
     function handleSwanageStationLostFocus() {
       if (!appState.swanageStationSelected) {
-        elements.searchNameSwanage.value = appState.swanageStationName;
+        elements.searchNameSwanage.value = appState.swanageName;
       } else {
         appState.swanageStationSelected = false;
       }
@@ -2376,6 +2376,11 @@
         s.busLon = appState.busLon;
         s.busFilter = appState.busFilter;
       }
+      s.swanageId = appState.swanageId;
+      s.swanageName = appState.swanageName;
+      // Currently hard-coded to Swanage Station
+      s.swanageLat = 50.609973;
+      s.swanageLon = -1.960260;
       if (isChecked("optTZ") && elements.customTZ.value.trim().length) s.TZ = elements.customTZ.value.trim(); else delete s.TZ;
       if (isChecked("optHost") && elements.customHost.value.trim().length) s.hostname = elements.customHost.value.trim(); else delete s.hostname;
       if (isChecked("optPass")) {

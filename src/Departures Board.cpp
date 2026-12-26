@@ -55,6 +55,7 @@
 #include <rdmRailClient.h>
 #include <TfLdataClient.h>
 #include <busDataClient.h>
+#include <swanageDataClient.h>
 #include <githubClient.h>
 #include <rssClient.h>
 #include <touchSensor.h>
@@ -123,6 +124,7 @@ static Ticker restartTimer; // used to schedule reboots
 static const char nrAttributionn[] = "Powered by National Rail Enquiries";
 static const char rdgAttribution[] = "Powered by Rail Delivery Group";
 static const char btAttribution[] = "Powered by bustimes.org";
+static const char swanageAttribution[] = "Powered by Swanage Railway";
 
 // National Rail problem reason hints. The order must not be changed.
 static const char* problemReasons[] = {
@@ -178,6 +180,7 @@ static const size_t NUM_REASONS = sizeof(problemReasons) / sizeof(problemReasons
 #define FASTDATAUPDATEINTERVAL 35000  // How often we fetch data from National Rail (ms - 35 secs) - "fast" option
 #define UGDATAUPDATEINTERVAL 30000    // How often we fetch data from TfL (ms - 30 secs)
 #define BUSDATAUPDATEINTERVAL 45000   // How often we fetch data from bustimes.org (ms - 45 secs)
+#define SWANAGEDATAUPDATEINTERVAL 60000   // How often we fetch data from Swanage Railway API (ms - 60 secs)
 #define RSSUPDATEINTERVAL 600000      // How often to refresh the RSS feed (ms - 10 mins)
 #define WEATHERUPDATEINTERVAL 1200000 // How often to update the weather forecast (ms - 20 mins)
 
@@ -185,6 +188,7 @@ static const size_t NUM_REASONS = sizeof(problemReasons) / sizeof(problemReasons
 rdiStation xfrStation;
 stnMessages xfrMessages;
 busTubeStation xfrBusTubeStation;
+swanageStation xfrSwanageStation;
 sharedBufferSpace jsonKeyBuffer;
 
 // Station Data (shared)
@@ -197,6 +201,7 @@ rdmRailClient rdmRailData(&xfrStation,&xfrMessages,&jsonKeyBuffer);
 raildataXmlClient darwinRailData(&xfrStation,&xfrMessages,&jsonKeyBuffer);
 TfLdataClient tfldata(&xfrBusTubeStation,&xfrMessages,&jsonKeyBuffer);
 busDataClient busdata(&xfrBusTubeStation,&jsonKeyBuffer);
+swanageDataClient swanageData(&xfrSwanageStation,&jsonKeyBuffer);
 weatherClient currentWeather(&jsonKeyBuffer);
 rssClient rss(&jsonKeyBuffer);
 github ghUpdate(&jsonKeyBuffer);
@@ -320,7 +325,7 @@ static char currentServiceId[MAXSERVICEIDSIZE] = ""; // Stores the service ID of
 static bool wifiConfigured = false;        // Has WiFi Manager used the captive portal
 
 // Station Board Data
-static char locationCode[13];              // CRS, Naptan or Atco code of active location
+static char locationCode[14];              // CRS, Naptan or Atco code of active location
 static char locationName[MAXLOCATIONSIZE]; // Station/Bus stop long name
 static char locationFilter[MAXFILTERSIZE];
 static char locationCleanFilter[MAXFILTERSIZE];
@@ -329,6 +334,7 @@ static float locationLon=0;
 static bool railIsSet = false;
 static bool tubeIsSet = false;
 static bool busIsSet = false;
+static bool swanageIsSet = false;
 static bool schedulerActive = false;
 static bool carouselActive = false;
 static int activeSlotEventTime;
@@ -350,7 +356,8 @@ enum boardModes {
   MODE_NEXTSCHEDULE = -3,
   MODE_RAIL = 0,
   MODE_TUBE = 1,
-  MODE_BUS = 2
+  MODE_BUS = 2,
+  MODE_SWANAGE = 3
 };
 boardModes boardMode = MODE_RAIL;
 
@@ -939,6 +946,9 @@ void showNoDataScreen() {
     case MODE_BUS:
       strcpy(msg,"No data available for the selected bus stop.");
       break;
+    case MODE_SWANAGE:
+      strcpy(msg,"No data available for the selected station.");
+      break;
   }
   centreText(msg,-1);
   u8g2.setFont(NatRailSmall9);
@@ -1007,6 +1017,9 @@ void showTokenErrorScreen() {
     case MODE_BUS:
       centreText("Access to the bustimes database denied.",-1);
       break;
+    case MODE_SWANAGE:
+      centreText("Access to the Swanage Railway API denied.",-1);
+      break;
   }
   u8g2.setFont(NatRailSmall9);
   centreText("You must enter a valid api key, please",14);
@@ -1030,6 +1043,9 @@ void showCRSErrorScreen() {
       break;
     case MODE_BUS:
       sprintf(msg,"The atco code \"%s\" is not valid.",locationCode);
+      break;
+    case MODE_SWANAGE:
+      strcpy(msg,"The station is not valid.");
       break;
   }
   centreText(msg,-1);
@@ -1400,6 +1416,7 @@ void resetLocationIds() {
   railIsSet = false;
   tubeIsSet = false;
   busIsSet = false;
+  swanageIsSet = false;
 }
 
 void saveFirmwareInfo() {
@@ -1432,14 +1449,22 @@ void loadSlot(JsonObjectConst slot, bool isDefault, boardModes requestedMode) {
       case MODE_RAIL:
         if (tubeIsSet) boardMode = MODE_TUBE;
         else if (busIsSet) boardMode = MODE_BUS;
+        else if (swanageIsSet) boardMode = MODE_SWANAGE;
         break;
       case MODE_TUBE:
         if (busIsSet) boardMode = MODE_BUS;
+        else if (swanageIsSet) boardMode = MODE_SWANAGE;
         else if (railIsSet) boardMode = MODE_RAIL;
         break;
       case MODE_BUS:
+        if (swanageIsSet) boardMode = MODE_SWANAGE;
+        else if (railIsSet) boardMode = MODE_RAIL;
+        else if (tubeIsSet) boardMode = MODE_TUBE;
+        break;
+      case MODE_SWANAGE:
         if (railIsSet) boardMode = MODE_RAIL;
         else if (tubeIsSet) boardMode = MODE_TUBE;
+        else if (busIsSet) boardMode = MODE_BUS;
         break;
     }
   } else {
@@ -1489,6 +1514,19 @@ void loadSlot(JsonObjectConst slot, bool isDefault, boardModes requestedMode) {
       }
       break;
 
+    case MODE_SWANAGE:
+      if (slot["swanageId"].is<const char*>())      strlcpy(locationCode, slot["swanageId"], sizeof(locationCode));
+      if (isDefault) {
+        if (slot["swanageName"].is<const char*>())    strlcpy(locationName, slot["swanageName"], sizeof(locationName));
+        if (slot["swanageLat"].is<float>())           locationLat = slot["swanageLat"];
+        if (slot["swanageLon"].is<float>())           locationLon = slot["swanageLon"];
+      } else {
+        if (slot["name"].is<const char*>())   strlcpy(locationName, slot["name"], sizeof(locationName));
+        if (slot["lat"].is<float>())          locationLat = slot["lat"];
+        if (slot["lon"].is<float>())          locationLon = slot["lon"];
+      }
+      break;
+
   }
 }
 
@@ -1519,6 +1557,7 @@ void loadConfig(bool coldBoot = false, boardModes requestedMode = MODE_LOADCONFI
         if (settings["crs"].is<const char*>() && strlen(settings["crs"])) railIsSet = true; else railIsSet = false;
         if (settings["tubeId"].is<const char*>() && strlen(settings["tubeId"])) tubeIsSet = true; else tubeIsSet = false;
         if (settings["busId"].is<const char*>() && strlen(settings["busId"])) busIsSet = true; else busIsSet = false;
+        if (settings["swanageId"].is<const char*>() && strlen(settings["swanageId"])) swanageIsSet = true; else swanageIsSet = false;
 
         if (settings["hostname"].is<const char*>())   strlcpy(hostname, settings["hostname"], sizeof(hostname));
         if (settings["wsdlHost"].is<const char*>())   strlcpy(wsdlHost, settings["wsdlHost"], sizeof(wsdlHost));
@@ -1829,6 +1868,11 @@ void softResetBoard(boardModes requestedMode) {
       // Create a cleaned filter
       busdata.cleanFilter(locationFilter,locationCleanFilter,sizeof(locationFilter));
       break;
+
+    case MODE_SWANAGE:
+      checkWeatherUpdate(prevLat,prevLon);
+      progressBar("Initialising Swanage Railway interface",70);
+      break;
   }
   station.numServices=0;
   messages.numMessages=0;
@@ -1849,7 +1893,7 @@ void switchToNextMode() {
     softResetBoard(MODE_LOADCONFIG);
   }
   else if (schedulerActive) softResetBoard(MODE_NEXTSCHEDULE);
-  else if (railIsSet+tubeIsSet+busIsSet > 1) softResetBoard(MODE_NEXTMODE); // Check there's at least two configured modes
+  else if (railIsSet+tubeIsSet+busIsSet+swanageIsSet > 1) softResetBoard(MODE_NEXTMODE); // Check there's at least two configured modes
 }
 
 // WiFiManager callback, entered config mode
@@ -1922,7 +1966,7 @@ bool checkForFirmwareUpdate() {
 
     case HTTP_UPDATE_OK:
       for (int i=20;i>=0;i--) {
-        showUpdateCompleteScreen(msgTitle,"The firmware update has completed successfully.","For more information visit the URL below:","github.com/RussellJoyce/departures-board/releases",i,true);
+        showUpdateCompleteScreen(msgTitle,"The firmware update has completed successfully.","For more information visit the URL below:","github.com/RussellJoyce/departures-board",i,true);
         delay(1000);
       }
       ESP.restart();
@@ -2494,6 +2538,331 @@ void updateBusDepartures() {
 }
 
 /*
+ *
+ * Swanage Railway Departures Board
+ *
+ */
+
+// Draw the secondary service line
+void drawSwanageServiceLine(int line, int y, bool showVia = false) {
+  char clipDestination[MAXLOCATIONSIZE+5];
+  char ordinal[5];
+  char plat[9];
+  int destPos;
+
+  switch (line) {
+    case 0:
+      strcpy(ordinal,"1st ");
+      break;
+    case 1:
+      strcpy(ordinal,"2nd ");
+      break;
+    case 2:
+      strcpy(ordinal,"3rd ");
+      break;
+    default:
+      sprintf(ordinal,"%dth ",line+1);
+      break;
+  }
+
+  u8g2.setFont(NatRailSmall9);
+  blankArea(0,y,256,9);
+
+  if (line<station.numServices) {
+    if (hideOrdinals) {
+      destPos = u8g2.drawStr(0,y-1,station.service[line].sTime) + 6;
+    } else {
+      u8g2.drawStr(0,y-1,ordinal);
+      destPos = u8g2.drawStr(21,y-1,station.service[line].sTime) + 25;
+    }
+    char etd[16];
+    if (isDigit(station.service[line].etd[0])) sprintf(etd,"Exp %s",station.service[line].etd);
+    else strcpy(etd,station.service[line].etd);
+    int etdWidth = getStringWidth(etd) + (etd[strlen(etd)-1]=='1'?1:0);
+    u8g2.drawStr(SCREEN_WIDTH - etdWidth,y-1,etd);
+    int spaceAvailable = SCREEN_WIDTH - destPos - etdWidth - 6;
+
+    if (station.platformAvailable && !hidePlatform && station.service[line].platform[0] && station.service[line].serviceType == TRAIN) {
+      sprintf(plat,"Plat %.3s",station.service[line].platform);
+      int platWidth = getStringWidth(plat) + (plat[strlen(plat)-1]=='1'?1:0);
+      u8g2.drawStr(SCREEN_WIDTH - etdWidth - platWidth - 7,y-1,plat);
+      spaceAvailable-=(platWidth+7);
+    }
+    // work out if we need to clip the destination
+    if (showVia) strcpy(clipDestination,station.service[line].via);
+    else {
+      strcpy(clipDestination,station.service[line].destination);
+      if (station.service[line].serviceType == BUS) strcat(clipDestination," \x86"); // Add bus icon
+    }
+    if (getStringWidth(clipDestination) > spaceAvailable) {
+      while (getStringWidth(clipDestination) > spaceAvailable - 5) {
+        clipDestination[strlen(clipDestination)-1] = '\0';
+      }
+      // check if there's a trailing space left
+      if (clipDestination[strlen(clipDestination)-1] == ' ') clipDestination[strlen(clipDestination)-1] = '\0';
+      strcat(clipDestination,"...");
+    }
+    u8g2.drawStr(destPos,y-1,clipDestination);
+  } else {
+    if (weatherMsg[0] && line==station.numServices) {
+      // We're showing the weather
+      centreText(weatherMsg,y-1);
+    } else {
+      // We're showing the mandatory attribution
+      centreText(swanageAttribution,y-1);
+    }
+  }
+}
+
+// Draw the primary service line
+void drawPrimarySwanageService(bool showVia) {
+
+  if (!useTallFont) {
+    drawSwanageServiceLine(0,LINE1+2,showVia);
+    return;
+  }
+
+  int destPos;
+  char clipDestination[MAXLOCATIONSIZE+5];
+  char etd[16];
+  char plat[9];
+
+  u8g2.setFont(NatRailTall12);
+  blankArea(0,LINE1,256,LINE2-LINE1);
+  destPos = u8g2.drawStr(0,LINE1-1,station.service[0].sTime) + 6;
+  if (isDigit(station.service[0].etd[0])) sprintf(etd,"Exp %s",station.service[0].etd);
+  else strcpy(etd,station.service[0].etd);
+  int etdWidth = getStringWidth(etd) + (etd[strlen(etd)-1]=='1'?1:0);
+  u8g2.drawStr(SCREEN_WIDTH - etdWidth,LINE1-1,etd);
+  int spaceAvailable = SCREEN_WIDTH - destPos - etdWidth - 6;
+
+  if (station.platformAvailable && station.service[0].platform[0] && station.service[0].serviceType == TRAIN && !hidePlatform) {
+    sprintf(plat,"Plat %.3s",station.service[0].platform);
+    int platWidth = getStringWidth(plat) + (plat[strlen(plat)-1]=='1'?1:0);;
+    u8g2.drawStr(SCREEN_WIDTH - etdWidth - platWidth - 7,LINE1-1,plat);
+    spaceAvailable-=(platWidth+7);
+  }
+
+  if (showVia) strcpy(clipDestination,station.service[0].via);
+  else {
+    strcpy(clipDestination,station.service[0].destination);
+    if (station.service[0].serviceType == BUS) strcat(clipDestination," ~");  // Add bus icon to destination
+  }
+  if (getStringWidth(clipDestination) > spaceAvailable) {
+    while (getStringWidth(clipDestination) > (spaceAvailable - 8)) {
+      clipDestination[strlen(clipDestination)-1] = '\0';
+    }
+    // check if there's a trailing space left
+    if (clipDestination[strlen(clipDestination)-1] == ' ') clipDestination[strlen(clipDestination)-1] = '\0';
+    strcat(clipDestination,"...");
+  }
+  u8g2.drawStr(destPos,LINE1-1,clipDestination);
+  // Set font back to standard
+  u8g2.setFont(NatRailSmall9);
+}
+
+// Draw the initial Departures Board
+void drawSwanageStationBoard() {
+  if (showClockNoServices && station.numServices == 0) {
+    if (!noServiceClockIsActive) firstLoad = true;
+    noServiceClockIsActive = true;
+  } else {
+    if (noServiceClockIsActive) firstLoad = true;
+    noServiceClockIsActive = false;
+  }
+  numMessages=0;
+  if (firstLoad) {
+    // Clear the entire screen for the first load since boot up/wake from sleep
+    u8g2.clearBuffer();
+    configDayNight();
+    firstLoad=false;
+    line3Service = noScrolling ? 1 : 0;
+  } else {
+    // Clear the top two lines
+    blankArea(0,LINE0,256,LINE2-1);
+  }
+
+  msgLine = LINE2;
+  msgMargin = 0;
+  msgWidth = SCREEN_WIDTH;
+
+  if (!noServiceClockIsActive) {
+    drawStationHeader(station.location,callingStation,locationFilter,nrTimeOffset);
+
+    // Draw the primary service line
+    isShowingVia=false;
+    viaTimer=millis()+300000;  // effectively don't check for via
+    if (station.numServices) {
+      drawPrimarySwanageService(false);
+      if (station.service[0].via[0]) viaTimer=millis()+4000;
+      if (station.service[0].isCancelled) {
+        // This train is cancelled
+        if (station.serviceMessage[0]) {
+          strcpy(line2[0],station.serviceMessage);
+          numMessages=1;
+        }
+      } else {
+        // The train is not cancelled
+        if (station.service[0].isDelayed && station.serviceMessage[0]) {
+          // The train is delayed and there's a reason
+          strcpy(line2[0],station.serviceMessage);
+          numMessages++;
+        }
+        if (station.calling[0]) {
+          // Add the calling stops message
+          sprintf(line2[numMessages],"Calling at: %s",station.calling);
+          numMessages++;
+        }
+        if (strcmp(station.origin, station.location)==0) {
+          // Service originates at this station
+          if (station.service[0].opco[0]) {
+            sprintf(line2[numMessages],"This %s service starts here.",station.service[0].opco);
+          } else {
+            strcpy(line2[numMessages],"This service starts here.");
+          }
+          // Add the seating if available
+          switch (station.service[0].classesAvailable) {
+            case 1:
+              strcat(line2[numMessages],firstClassSeating);
+              break;
+            case 2:
+              strcat(line2[numMessages],standardClassSeating);
+              break;
+            case 3:
+              strcat(line2[numMessages],dualClassSeating);
+              break;
+          }
+          numMessages++;
+        } else {
+          // Service originates elsewhere
+          strcpy(line2[numMessages],"");
+          if (station.service[0].opco[0]) {
+            if (station.origin[0]) {
+              sprintf(line2[numMessages],"This is the %s service from %s.",station.service[0].opco,station.origin);
+            } else {
+              sprintf(line2[numMessages],"This is the %s service.",station.service[0].opco);
+            }
+          } else {
+            if (station.origin[0]) {
+              sprintf(line2[numMessages],"This service originated at %s.",station.origin);
+            }
+          }
+          // Add the seating if available
+          switch (station.service[0].classesAvailable) {
+            case 1:
+              strcat(line2[numMessages],firstClassSeating);
+              break;
+            case 2:
+              strcat(line2[numMessages],standardClassSeating);
+              break;
+            case 3:
+              strcat(line2[numMessages],dualClassSeating);
+              break;
+          }
+          if (line2[numMessages][0]) numMessages++;
+        }
+        if (station.service[0].trainLength) {
+          if (showFormation) {
+            int p=0;
+            line2[numMessages][p++] = '\xD7'; // Start of train
+            if (station.coach[0].number[0]) {
+              // Detailed formation data available
+              for (int i=0;i<station.service[0].trainLength;++i) {
+                line2[numMessages][p++] = '\xC7';
+                for (int j=0;j<strlen(station.coach[i].number);++j) line2[numMessages][p++] = toupper(station.coach[i].number[j]) + 152;
+                if (station.coach[i].data & 1) line2[numMessages][p++] = '\xD4'; // "1st"
+                if (station.coach[i].data & 8) line2[numMessages][p++] = '\xD3'; // Wheelchair icon
+                else if (station.coach[i].data & 4) line2[numMessages][p++] = '\xD5'; // Toilet icon
+                line2[numMessages][p++] = '\xC7';
+                if (i < station.service[0].trainLength-1) line2[numMessages][p++] = '\xD2';
+              }
+            } else {
+              // Add the number of carriages
+              for (int i=0;i<station.service[0].trainLength;++i) {
+                line2[numMessages][p++] = '\xC7';
+                line2[numMessages][p++] = '\xC7';
+                line2[numMessages][p++] = '\xC7';
+                if (i < station.service[0].trainLength-1) line2[numMessages][p++] = '\xD2';
+              }
+            }
+            line2[numMessages][p++] = '\xC6';
+            line2[numMessages][p] = '\0';
+            numMessages++;
+          } else {
+            sprintf(line2[numMessages],"This train is formed of %d coaches.",station.service[0].trainLength);
+            numMessages++;
+          }
+        }
+      }
+
+      if (noScrolling && station.numServices>1) {
+        drawSwanageServiceLine(1,LINE2);
+      }
+    } else {
+      blankArea(0,LINE2,256,LINE4-LINE2);
+      u8g2.setFont(NatRailTall12);
+      centreText("There are no scheduled services at this station.",LINE1-1);
+    }
+  } else {
+    msgLine = LINE4;
+    if (schedulerActive || carouselActive) {
+      if (schedulerActive) {
+        u8g2.drawStr(0,LINE4,"\x87");
+        msgMargin = 11;
+      } else if (carouselActive) {
+        u8g2.drawStr(0,LINE4-1,"\x88");
+        msgMargin = 12;
+      }
+      msgWidth = SCREEN_WIDTH - msgMargin;
+    }
+  }
+
+  // Check if RSS should be inserted before nrcc messages
+  if (rssEnabled && rssPriority && rssMessage[0]) {
+    strcpy(line2[numMessages++],rssMessage);
+  }
+
+  // Add any nrcc messages
+  for (int i=0;i<messages.numMessages;i++) {
+    strcpy(line2[numMessages],messages.messages[i]);
+    numMessages++;
+  }
+
+  // Check if RSS should be added after nrcc messages
+  if (rssEnabled && !rssPriority && rssMessage[0]) {
+    strcpy(line2[numMessages++],rssMessage);
+  }
+
+  // Setup for the first message to rollover to
+  isScrollingStops=false;
+  currentMessage=numMessages-1;
+
+  u8g2.setFont(NatRailSmall9);
+  u8g2.sendBuffer();
+}
+
+void updateSwanageDepartures() {
+  swanageData.loadDepartures(&station);
+  lastDataLoadTime = millis();
+  noDataLoaded = false;
+  dataLoadSuccess++;
+  dataLoadFailure=0;
+  if (station.numServices > maxRailServices) station.numServices = maxRailServices;
+}
+
+void waitForFirstSwanageLoad() {
+  // Wait for the first data load
+  while (!fetchComplete) {
+    delay(250);
+    if (startupProgressPercent<95 && dataLoadFailure < MAX_IGNORED_ERRORS) {
+      startupProgressPercent+=5;
+      drawProgressBar(startupProgressPercent);
+    }
+  }
+  if (dataLoadFailure < MAX_IGNORED_ERRORS) drawProgressBar(100);
+}
+
+/*
  * Web GUI functions
  */
 
@@ -2743,6 +3112,10 @@ void handleInfo(AsyncWebServerRequest *request) {
       break;
 
     case MODE_BUS:
+      message+=String(jsonKeyBuffer.lastResultMessage);
+      break;
+
+    case MODE_SWANAGE:
       message+=String(jsonKeyBuffer.lastResultMessage);
       break;
   }
@@ -3766,6 +4139,194 @@ void busDeparturesLoop() {
   }
 }
 
+//
+// The main processing cycle for the Swanage Railway Departures Board
+//
+void swanageDeparturesLoop() {
+
+  if (millis() > nextDataUpdate && !fetchInProgress && lastUpdateResult != UPD_UNAUTHORISED && !isSleeping && wifiConnected) {
+    // Initiate a background update on Core 0
+    fetchMode = FETCH_BOARD;
+    fetchInProgress = true;
+    if (!firstLoad) updateSystemIcons();
+    xTaskNotifyGive(fetchTaskHandle);
+    if (firstLoad) {
+      waitForFirstLoad();
+      if (lastUpdateResult == UPD_NO_CHANGE || lastUpdateResult == UPD_SEC_CHANGE) lastUpdateResult = UPD_SUCCESS;
+    }
+  }
+
+  if (fetchComplete && updateIconVisible) updateSystemIcons();
+
+  if (fetchComplete && lastUpdateResult == UPD_SEC_CHANGE && !isScrollingService && !isSleeping) {
+    fetchComplete = false;
+    updateSwanageDepartures();
+    if (station.numServices) {
+      if (!station.service[0].via[0]) isShowingVia=false;
+      drawPrimarySwanageService(isShowingVia);
+      u8g2.updateDisplayArea(0,1,32,3);
+      if (station.calling[0] && !noScrolling) {
+        for (int i=0;i<numMessages;i++) {
+          if (strncmp("Calling",line2[i],7)==0) {
+            // refresh the calling at times
+            sprintf(line2[i],"Calling at: %s",station.calling);
+            break;
+          }
+        }
+      }
+    }
+    if (noScrolling && station.numServices>1) {
+      drawSwanageServiceLine(1,LINE2);
+    }
+  }
+
+  if (fetchComplete && lastUpdateResult != UPD_SEC_CHANGE && !isScrollingService && !isSleeping) {
+    if ((!isScrollingStops && millis()>=timer) || (!showFullCalling && isShowingCalling) || (!showFullMsgs && !isShowingCalling)) {
+      fetchComplete = false;
+      // Get the update data if there is any
+      if (lastUpdateResult == UPD_SUCCESS) {
+        // Retrieve the updated data
+        updateSwanageDepartures();
+        drawSwanageStationBoard();
+      } else if (lastUpdateResult == UPD_NO_CHANGE) {
+        lastDataLoadTime = millis();
+        noDataLoaded = false;
+        dataLoadSuccess++;
+        dataLoadFailure=0;
+      } else if (lastUpdateResult == UPD_DATA_ERROR || lastUpdateResult == UPD_TIMEOUT || lastUpdateResult == UPD_HTTP_ERROR) {
+        lastLoadFailure=millis();
+        dataLoadFailure++;
+        dataLoadFailureTotal++;
+        if (noDataLoaded || dataLoadFailure>MAX_IGNORED_ERRORS) showNoDataScreen();
+      } else if (lastUpdateResult == UPD_UNAUTHORISED) {
+        showTokenErrorScreen();
+        while (true) { delay(1);}
+      } else {
+        dataLoadFailure++;
+        dataLoadFailureTotal++;
+      }
+    }
+  }
+
+  if (millis()>timer && numMessages && !isScrollingStops && !isSleeping && lastUpdateResult!=UPD_UNAUTHORISED && !noScrolling && !noDataLoaded) {
+    // Need to start a new scrolling messages line
+    prevMessage = currentMessage;
+    prevScrollStopsLength = scrollStopsLength;
+    currentMessage++;
+    if (currentMessage>=numMessages) currentMessage=0;
+    scrollStopsXpos=msgMargin;
+    scrollStopsYpos=10;
+    scrollStopsLength = getStringWidth(line2[currentMessage]);
+    isScrollingStops=true;
+    if (strncmp("Calling",line2[currentMessage],7)==0) isShowingCalling=true; else isShowingCalling=false;
+  }
+
+  // Check if there's a via destination
+  if (millis()>viaTimer) {
+    if (station.numServices && station.service[0].via[0] && !isSleeping && lastUpdateResult!=UPD_UNAUTHORISED && !noDataLoaded) {
+      isShowingVia = !isShowingVia;
+      drawPrimarySwanageService(isShowingVia);
+      u8g2.updateDisplayArea(0,1,32,3);
+      if (isShowingVia) viaTimer = millis()+3000; else viaTimer = millis()+4000;
+    }
+  }
+
+  if (millis()>serviceTimer && !isScrollingService && !isSleeping && !noServiceClockIsActive && !noDataLoaded && lastUpdateResult!=UPD_UNAUTHORISED) {
+    // Need to change to the next service if there is one
+    if ((station.numServices <= 1 || (station.numServices==2 && noScrolling)) && !weatherMsg[0]) {
+      // There's no other services and no weather so just so static attribution.
+      drawSwanageServiceLine(1+((station.numServices==2 && noScrolling)?1:0),LINE3);
+      serviceTimer = millis() + 30000;
+      isScrollingService = false;
+    } else {
+      prevService = line3Service;
+      line3Service++;
+      if (station.numServices) {
+        if ((line3Service>station.numServices && !weatherMsg[0]) || (line3Service>station.numServices+1 && weatherMsg[0])) line3Service=(noScrolling && station.numServices>1) ? 2:1;  // First 'other' service
+      } else {
+        if (weatherMsg[0] && line3Service>1) line3Service=0;
+      }
+      scrollServiceYpos=10;
+      isScrollingService = true;
+    }
+  }
+
+  if (isScrollingStops && millis()>timer && !isSleeping && !noScrolling) {
+    blankArea(msgMargin,msgLine,msgWidth,10);
+    u8g2.setClipWindow(msgMargin,msgLine,SCREEN_WIDTH,msgLine+10);
+    if (scrollStopsYpos) {
+      // we're scrolling up the message initially
+      // if the previous message didn't scroll then we need to scroll it up off the screen
+      if (prevScrollStopsLength && prevScrollStopsLength<msgWidth) {
+        if (strncmp("Calling",line2[prevMessage],7)) {
+          centreText(line2[prevMessage],scrollStopsYpos+msgLine-12,msgMargin,msgWidth);
+        } else {
+          u8g2.drawStr(msgMargin,scrollStopsYpos+msgLine-12,line2[prevMessage]); // Handle very short calling at lists
+        }
+      }
+      if (scrollStopsLength<msgWidth && strncmp("Calling",line2[currentMessage],7)) {
+        centreText(line2[currentMessage],scrollStopsYpos+msgLine-2,msgMargin,msgWidth); // Centre text if it fits
+      } else {
+        u8g2.drawStr(msgMargin,scrollStopsYpos+msgLine-2,line2[currentMessage]);
+      }
+      scrollStopsYpos--;
+      if (scrollStopsYpos==0) {
+        if (line2[currentMessage][0] == '\xD7') timer=millis()+3000;
+        else timer=millis()+1500;
+      }
+    } else {
+      // we're scrolling left
+      if (scrollStopsLength<msgWidth && strncmp("Calling",line2[currentMessage],7)) {
+        centreText(line2[currentMessage],msgLine-1,msgMargin,msgWidth); // Centre text if it fits
+      } else {
+        u8g2.drawStr(scrollStopsXpos,msgLine-1,line2[currentMessage]);
+      }
+      if (scrollStopsLength < msgWidth) {
+        // we don't need to scroll this message, it fits so just set a longer timer
+        if (line2[currentMessage][0] == '\xD7') timer=millis()+8000;
+        else timer=millis()+6000;
+        isScrollingStops=false;
+      } else {
+        scrollStopsXpos--;
+        if (scrollStopsXpos < -scrollStopsLength+msgMargin) {
+          isScrollingStops=false;
+          timer=millis()+500;  // pause before next message
+        }
+      }
+    }
+    u8g2.setMaxClipWindow();
+  }
+
+  if (isScrollingService && millis()>serviceTimer && !isSleeping && !noServiceClockIsActive) {
+    blankArea(0,LINE3,256,9);
+    if (scrollServiceYpos) {
+      // we're scrolling the service into view
+      u8g2.setClipWindow(0,LINE3,256,LINE3+9);
+      // if the prev service is showing, we need to scroll it up off
+      if (prevService>0) drawSwanageServiceLine(prevService,scrollServiceYpos+LINE3-12);
+      drawSwanageServiceLine(line3Service,scrollServiceYpos+LINE3-1);
+      u8g2.setMaxClipWindow();
+      scrollServiceYpos--;
+      if (scrollServiceYpos==0) {
+        serviceTimer=millis()+5000;
+        isScrollingService=false;
+      }
+    }
+  }
+
+  if (!isSleeping) {
+    // Check if the clock should be updated
+    if (!firstLoad && dataLoadFailure <= MAX_IGNORED_ERRORS) drawCurrentTime();
+
+    // To ensure a consistent refresh rate (for smooth text scrolling), we update the screen every 25ms (around 40fps)
+    // so we need to wait any additional ms not used by processing so far before sending the frame to the display controller
+    delayMs = frameTimeRail - (millis()-refreshTimer);
+    if (delayMs>0) delay(delayMs);
+    if (!noServiceClockIsActive) u8g2.updateDisplayArea(0,3,32,4); else u8g2.updateDisplayArea(0,6,32,2);
+    refreshTimer=millis();
+  }
+}
+
 void actionTap(byte action) {
   if (action == 1) {
     NSEclockIsActive = !NSEclockIsActive;
@@ -3867,6 +4428,10 @@ void fetchDeparturesTask(void *pvParameters) {
             lastUpdateResult = busdata.fetchDepartures(&station,locationCode,locationCleanFilter);
             nextDataUpdate = millis() + BUSDATAUPDATEINTERVAL;
             break;
+          case MODE_SWANAGE:
+            lastUpdateResult = swanageData.fetchDepartures(&station,locationCode,showCallingTimes);
+            nextDataUpdate = millis() + SWANAGEDATAUPDATEINTERVAL;
+            break;
         }
         fetchComplete = true;
         break;
@@ -3929,6 +4494,9 @@ void AudioTask(void *pvParameters) {
 // Setup code
 //
 void setup(void) {
+
+  Serial.begin(115200);
+  Serial.println("Booting departures board...");
 
   Serial2.begin(9600,SERIAL_8N1,22,17);  // Audio comms to mp3Player
 
@@ -4115,7 +4683,7 @@ void setup(void) {
       return;
     }
 
-    if ((!railIsSet && !tubeIsSet && !busIsSet) || (!nrToken[0] && rdmDeparturesApiKey=="" && boardMode==MODE_RAIL) || request->hasParam("reboot")) {
+    if ((!railIsSet && !tubeIsSet && !busIsSet && !swanageIsSet) || (!nrToken[0] && rdmDeparturesApiKey=="" && boardMode==MODE_RAIL) || request->hasParam("reboot")) {
       // First time setup or base config change, we need a full reboot
       if (request->hasParam("refresh")) sendResponse(200,"Configuration saved. The Departures Board will now restart.\n\nPlease refresh this page for password changes to take effect.",request);
       else sendResponse(200,"Configuration saved. The Departures Board will now restart.",request);
@@ -4213,7 +4781,7 @@ void setup(void) {
     loadApiKeys();
     if (!nrToken[0] && !rdmDeparturesApiKey.length()) msg+="\n\nNote: Only Tube and Bus Departures will be available without either Rail Data or National Rail keys.";
     // If all location codes are blank we're in the setup process. If not, the keys have been changed so just reboot.
-    if (!railIsSet && !tubeIsSet && !busIsSet) {
+    if (!railIsSet && !tubeIsSet && !busIsSet && !swanageIsSet) {
       sendResponse(200,msg,request);
       writeDefaultConfig();
       showSetupCrsHelpScreen();
@@ -4399,7 +4967,7 @@ void setup(void) {
   checkPostWebUpgrade();
 
   // First time configuration?
-  if ((!railIsSet && !tubeIsSet && !busIsSet) || (!nrToken[0] && rdmDeparturesApiKey=="" && boardMode==MODE_RAIL)) {
+  if ((!railIsSet && !tubeIsSet && !busIsSet && !swanageIsSet) || (!nrToken[0] && rdmDeparturesApiKey=="" && boardMode==MODE_RAIL)) {
     if (!apiKeys) showSetupKeysHelpScreen();
     else showSetupCrsHelpScreen();
     // First time setup mode will exit with a reboot, so just loop here forever
@@ -4499,6 +5067,9 @@ void setup(void) {
       // Create a cleaned filter
       busdata.cleanFilter(locationFilter,locationCleanFilter,sizeof(locationFilter));
       startupProgressPercent=70;
+  } else if (boardMode == MODE_SWANAGE) {
+      progressBar("Initialising Swanage Railway interface",70);
+      startupProgressPercent=70;
   }
 
   button.reset();
@@ -4591,6 +5162,10 @@ void loop(void) {
 
     case MODE_BUS:
       busDeparturesLoop();
+      break;
+
+    case MODE_SWANAGE:
+      swanageDeparturesLoop();
       break;
   }
 
