@@ -16,6 +16,14 @@
 #include <time.h>
 #include <cstring>
 
+#define DEBUG_PRINTING 0
+#if DEBUG_PRINTING
+#define DEBUG_PRINTF(fmt, ...) Serial.printf(fmt, __VA_ARGS__)
+#else
+#define DEBUG_PRINTF(fmt, ...) do {} while(0)
+#endif
+
+
 swanageDataClient::swanageDataClient(swanageStation *station, sharedBufferSpace *sharedBuffer) : xStation(station), js(sharedBuffer)
 {
     firstDataLoad = true;
@@ -412,7 +420,7 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
         return UPD_NO_RESPONSE;
     }
 
-    Serial.printf("Fetching data from https://%s%s%s/%s.json\n", apiHost, timetableApi, currentDate, stationId);
+    DEBUG_PRINTF("Fetching data from https://%s%s%s/%s.json\n", apiHost, timetableApi, currentDate, stationId);
 
     int reqRows = MAXBOARDSERVICES;
     String data = "GET " + String(timetableApi) + String(currentDate) + "/" + String(stationId) + ".json";
@@ -518,11 +526,11 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
         if (timeDiff(xStation->service[i].sortTime, currentTime) < 0)
         {
             xStation->nextService = i + 1;
-            Serial.printf("Skipping service %d at %s as it departed before %s\n", i, xStation->service[i].sortTime, currentTime);
+            DEBUG_PRINTF("Skipping service %d at %s as it departed before %s\n", i, xStation->service[i].sortTime, currentTime);
         }
         else
         {
-            Serial.printf("Not skipping service %d at %s as it departs after %s\n", i, xStation->service[i].sortTime, currentTime);
+            DEBUG_PRINTF("Not skipping service %d at %s as it departs after %s\n", i, xStation->service[i].sortTime, currentTime);
         }
     }
 
@@ -752,7 +760,7 @@ void swanageDataClient::startDocument()
     inCallingPointsArray = 0;
     arrayNestLevel = 0;
 
-    Serial.printf("Start document\n");
+    DEBUG_PRINTF("Start document\n");
 }
 
 void swanageDataClient::key(const char *key)
@@ -761,13 +769,13 @@ void swanageDataClient::key(const char *key)
     sprintf(js->currentPath, "%s/", js->objectCurrentKey);
     strlcat(js->currentPath, key, sizeof(js->currentPath));
 
-    Serial.printf("Key: %s\n", js->currentKey);
-    Serial.printf("Path: %s\n", js->currentPath);
+    DEBUG_PRINTF("Key: %s\n", js->currentKey);
+    DEBUG_PRINTF("Path: %s\n", js->currentPath);
 }
 
 void swanageDataClient::value(const char *value)
 {
-    Serial.printf("Value: %s\n", value);
+    DEBUG_PRINTF("Value: %s\n", value);
 
     if (fetchingDepartures)
     {
@@ -775,7 +783,7 @@ void swanageDataClient::value(const char *value)
         {
             if (strcmp(js->currentKey, "locationName") == 0)
             {
-                Serial.printf("*** Adding calling point: %s\n", value);
+                DEBUG_PRINTF("*** Adding calling point: %s\n", value);
 
                 // Save the current position of the end of the calling list
                 prevEndCAL = endCAL;
@@ -795,12 +803,12 @@ void swanageDataClient::value(const char *value)
                     catPos = strlen(xStation->service[id].calling); // save position of time
                 }
 
-                Serial.printf("*** Calling points: %s\n", xStation->service[id].calling);
+                DEBUG_PRINTF("*** Calling points: %s\n", xStation->service[id].calling);
                 return;
             }
             else if (strcmp(js->currentKey, "st") == 0 && addedStopLocation)
             {
-                Serial.printf("*** Adding calling point time: %s\n", value);
+                DEBUG_PRINTF("*** Adding calling point time: %s\n", value);
 
                 // Save the scheduled time of the calling point
                 strlcpy(stcp, value, sizeof(stcp));
@@ -810,7 +818,7 @@ void swanageDataClient::value(const char *value)
                     sprintf(xStation->service[id].calling + strlen(xStation->service[id].calling), " \x9A%s\x9C", stcp);
                 }
 
-                Serial.printf("*** Calling points: %s\n", xStation->service[id].calling);
+                DEBUG_PRINTF("*** Calling points: %s\n", xStation->service[id].calling);
                 return;
             }
         }
@@ -818,37 +826,37 @@ void swanageDataClient::value(const char *value)
         {
             if (strcmp(js->currentKey, "origin") == 0)
             {
-                Serial.printf("*** Adding origin: %s\n", value);
+                DEBUG_PRINTF("*** Adding origin: %s\n", value);
                 strlcpy(xStation->service[id].origin, value, sizeof(xStation->service[0].origin));
                 return;
             }
             else if (strcmp(js->currentKey, "serviceType") == 0)
             {
-                Serial.printf("*** Adding service type: %s\n", value);
+                DEBUG_PRINTF("*** Adding service type: %s\n", value);
                 strlcpy(xStation->service[id].serviceType, value, sizeof(xStation->service[0].serviceType));
                 return;
             }
             else if (strcmp(js->currentKey, "specialService") == 0)
             {
                 xStation->service[id].specialService = (strcmp(value, "true") == 0);
-                Serial.printf("*** Special service: %d\n", xStation->service[id].specialService);
+                DEBUG_PRINTF("*** Special service: %d\n", xStation->service[id].specialService);
                 return;
             }
             else if (strcmp(js->currentKey, "std") == 0)
             {
-                Serial.printf("*** Adding scheduled departure time: %s\n", value);
+                DEBUG_PRINTF("*** Adding scheduled departure time: %s\n", value);
                 strlcpy(xStation->service[id].sTime, value, sizeof(xStation->service[0].sTime));
                 return;
             }
             else if (strcmp(js->currentKey, "destination") == 0)
             {
-                Serial.printf("*** Adding destination: %s\n", value);
+                DEBUG_PRINTF("*** Adding destination: %s\n", value);
                 strlcpy(xStation->service[id].destination, value, sizeof(xStation->service[0].destination));
                 return;
             }
             else if (strcmp(js->currentKey, "serviceID") == 0)
             {
-                Serial.printf("*** Adding service ID: %s\n", value);
+                DEBUG_PRINTF("*** Adding service ID: %s\n", value);
                 strlcpy(xStation->service[id].serviceID, value, sizeof(xStation->service[0].serviceID));
 
                 // This should mark the end of this service, so check if we need to keep it and add it to the list
@@ -886,7 +894,7 @@ void swanageDataClient::value(const char *value)
             }
             else if (strcmp(js->currentKey, "stationName") == 0)
             {
-                Serial.printf("*** Adding station name: %s\n", value);
+                DEBUG_PRINTF("*** Adding station name: %s\n", value);
                 strlcpy(xStation->location, value, sizeof(xStation->location));
                 return;
             }
@@ -897,14 +905,14 @@ void swanageDataClient::value(const char *value)
         // Loading service details
         if (strcmp(js->currentKey, "locationName") == 0 && inCallingPointsArray == 1)
         {
-            Serial.printf("*** Location name 2: %s\n", value);
+            DEBUG_PRINTF("*** Location name 2: %s\n", value);
             strlcpy(thisLocation.location, value, sizeof(thisLocation.location));
             thisLocation.scheduledTime[0] = '\0';
             return;
         }
         else if (strcmp(js->currentKey, "st") == 0 && inCallingPointsArray == 1)
         {
-            Serial.printf("*** Scheduled time 2: %s\n", value);
+            DEBUG_PRINTF("*** Scheduled time 2: %s\n", value);
             strlcpy(thisLocation.scheduledTime, value, sizeof(thisLocation.scheduledTime));
             return;
         }
@@ -913,7 +921,7 @@ void swanageDataClient::value(const char *value)
 
 void swanageDataClient::endArray()
 {
-    Serial.printf("End array %d: %s\n", arrayNestLevel, js->arrayName);
+    DEBUG_PRINTF("End array %d: %s\n", arrayNestLevel, js->arrayName);
 
     js->arrayName[0] = '\0';
     arrayNestLevel--;
@@ -921,18 +929,18 @@ void swanageDataClient::endArray()
     {
         inCallingPointsArray--; // Nest one level less
     }
-    Serial.printf("In calling points array: %d\n", inCallingPointsArray);
+    DEBUG_PRINTF("In calling points array: %d\n", inCallingPointsArray);
 }
 
 void swanageDataClient::endObject()
 {
-    Serial.printf("End object: %s\n", js->objectCurrentKey);
+    DEBUG_PRINTF("End object: %s\n", js->objectCurrentKey);
     js->objectCurrentKey[0] = '\0';
 }
 
 void swanageDataClient::endDocument()
 {
-    Serial.printf("End document\n");
+    DEBUG_PRINTF("End document\n");
 }
 
 void swanageDataClient::startArray()
@@ -948,12 +956,12 @@ void swanageDataClient::startArray()
         inCallingPointsArray++; // Nested array in calling array
     }
 
-    Serial.printf("Start array %d: %s\n", arrayNestLevel, js->arrayName);
-    Serial.printf("In calling points array: %d\n", inCallingPointsArray);
+    DEBUG_PRINTF("Start array %d: %s\n", arrayNestLevel, js->arrayName);
+    DEBUG_PRINTF("In calling points array: %d\n", inCallingPointsArray);
 }
 
 void swanageDataClient::startObject()
 {
     strcpy(js->objectCurrentKey, js->currentKey);
-    Serial.printf("Start object: %s\n", js->objectCurrentKey);
+    DEBUG_PRINTF("Start object: %s\n", js->objectCurrentKey);
 }
