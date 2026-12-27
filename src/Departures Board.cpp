@@ -124,7 +124,7 @@ static Ticker restartTimer; // used to schedule reboots
 static const char nrAttributionn[] = "Powered by National Rail Enquiries";
 static const char rdgAttribution[] = "Powered by Rail Delivery Group";
 static const char btAttribution[] = "Powered by bustimes.org";
-static const char swanageAttribution[] = "Powered by Swanage Railway";
+static const char swanageAttribution[] = "Data from Swanage Railway";
 
 // National Rail problem reason hints. The order must not be changed.
 static const char* problemReasons[] = {
