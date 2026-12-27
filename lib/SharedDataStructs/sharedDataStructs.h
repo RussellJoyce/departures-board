@@ -12,7 +12,7 @@
 #define MAXFILTERSIZE 25
 #define MAXLINESIZE 20
 #define MAXTUBEBUSREADSERVICES 20
-#define MAXSERVICEIDSIZE 18
+#define MAXSERVICEIDSIZE 40
 #define MAXOPCOSIZE 50
 #define MAXCOACHESPERSERVICE 18
 
@@ -54,6 +54,7 @@ struct rdService {
     char serviceId[MAXSERVICEIDSIZE];
     bool atPlatform;
     int serviceType;
+    char swanageServiceType[MAXLOCATIONSIZE];
     int timeToStation;  // Only for TfL
   };
 
@@ -121,6 +122,28 @@ struct rdService {
   struct busTubeStation {
       int numServices;
       busTubeService service[MAXTUBEBUSREADSERVICES];
+  };
+
+  // Swanage Railway API structure for data downloads
+  struct swanageService {
+    char serviceID[MAXSERVICEIDSIZE];
+    char sTime[6];
+    char serviceType[MAXLOCATIONSIZE];
+    bool specialService;
+    char serviceOperator[MAXLOCATIONSIZE];
+    char direction[MAXLOCATIONSIZE];
+    char origin[MAXLOCATIONSIZE];
+    char destination[MAXLOCATIONSIZE];
+    char calling[MAXCALLINGSIZE];
+    char sortTime[6];
+    int sortOrder;
+  };
+
+  struct swanageStation {
+    char location[MAXLOCATIONSIZE];
+    int nextService;
+    int numServices;
+    swanageService service[MAXBOARDSERVICES];
   };
 
   // Common data buffers for parsing JSON
