@@ -770,6 +770,24 @@
                     help.</div>
                 </div>
 
+                <hr class="my-0 opacity-10">
+                <div class="py-3">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                      <label class="form-check-label d-block" for="optWelcome">Set custom welcome message</label>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="optWelcome" role="switch">
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mb-2" id="customWelcomebox" style="display:none;">
+                  <input id="customWelcome" type="text" maxlength="45"
+                    placeholder="Enter the custom welcome message or leave blank for the default" class="form-control">
+                  <div class="form-text">Enter the custom welcome message for this board.</div>
+                </div>
+
                 <div id="optNoScroll" style="display:none">
                   <hr class="my-0 opacity-10">
                   <div class="py-2">
@@ -983,6 +1001,7 @@
       callingCrs: "",
       tzOK: true,
       hostnameOK: true,
+      welcomeOK: true,
       validNatRailToken: true,
       validRdgRailToken: true,
       validRdgServiceToken: true,
@@ -1037,6 +1056,8 @@
       customTZ: document.getElementById("customTZ"),
       optHost: document.getElementById("optHost"),
       customHost: document.getElementById("customHost"),
+      optWelcome: document.getElementById("optWelcome"),
+      customWelcome: document.getElementById("customWelcome"),
       nrTimeOffset: document.getElementById("nrTimeOffset"),
       rssFeedList: document.getElementById("rssFeedList"),
       dataSource: document.getElementById("dataSource"),
@@ -1064,6 +1085,7 @@
     const platformFilterError="Please enter a valid list of platforms to filter on, or leave blank for all services.";
     const tzError="Please enter a valid POSIX format timezone string or uncheck the \"Custom timezone\" option to use UK time.";
     const hostnameError="Please enter a valid hostname or uncheck the \"Custom hostname\" option to use the default \"DeparturesBoard\".";
+    const welcomeError="Please enter a valid welcome message or uncheck the \"Custom welcome message\" option to use the default.";
     const loginDetailsError="Please enter a valid username and password to protect the configuration interface, or disable password protection.";
     const MAX_BUS_ATCOS=10;
     const sysErr="System Error";
@@ -1363,6 +1385,16 @@
       await bsAlert(hostnameError);
     }
 
+    async function validateWelcome() {
+      const regex = /^.{1,45}$/;
+      const value = elements.customWelcome.value.trim();
+      appState.welcomeOK = true;
+      if (!value.length) return;
+      if (regex.test(value)) return;
+      appState.welcomeOK = false;
+      await bsAlert(welcomeError);
+    }
+
     const substringMatcher = () => {
       return (q, cb) => {
         if (q.length > 2) {
@@ -1489,6 +1521,7 @@
       else if (!appState.platformFilterOK) await bsAlert(platformFilterError);
       else if (!appState.tzOK) await bsAlert(tzError);
       else if (!appState.hostnameOK) await bsAlert(hostnameError);
+      else if (!appState.welcomeOK) await bsAlert(welcomeError);
       else if (isChecked("optPass") && (!elements.loginName.value.trim().length || !elements.loginPass.value.trim().length)) await bsAlert(loginDetailsError);
       else handleSave();
     });
@@ -1531,6 +1564,8 @@
     elements.customTZ.addEventListener("blur", validateTZ);
     elements.optHost.addEventListener("change", () => { show("customHostbox", isChecked("optHost")); if (!isChecked("optHost")) { elements.customHost.value = ""; appState.hostnameOK = true; } });
     elements.customHost.addEventListener("blur", validateHostname);
+    elements.optWelcome.addEventListener("change", () => { show("customWelcomebox", isChecked("optWelcome")); if (!isChecked("optWelcome")) { elements.customWelcome.value = ""; appState.welcomeOK = true; } });
+    elements.customWelcome.addEventListener("blur", validateWelcome);
     elements.optPass.addEventListener("change", () => { show("loginDetails", isChecked("optPass")); });
     elements.dataSource.addEventListener("change", () => { if (elements.dataSource.value != "") {appState.dataSource = parseInt(elements.dataSource.value); applyBoardMode(); }});
     elements.enableScheduler.addEventListener('change', (e) => {
@@ -2091,6 +2126,10 @@
       setCheckbox("optHost", elements.customHost.value.length);
       show("customHostbox", elements.customHost.value.length);
 
+      elements.customWelcome.value = s.welcome || "";
+      setCheckbox("optWelcome", elements.customWelcome.value.length);
+      show("customWelcomebox", elements.customWelcome.value.length);
+
       elements.loginName.value = s.loginName ?? "";
       elements.loginPass.value = s.loginPass ?? "";
       setCheckbox("optPass", s.optPass ?? false);
@@ -2383,6 +2422,7 @@
       s.swanageLon = -1.960260;
       if (isChecked("optTZ") && elements.customTZ.value.trim().length) s.TZ = elements.customTZ.value.trim(); else delete s.TZ;
       if (isChecked("optHost") && elements.customHost.value.trim().length) s.hostname = elements.customHost.value.trim(); else delete s.hostname;
+      if (isChecked("optWelcome") && elements.customWelcome.value.trim().length) s.welcome = elements.customWelcome.value.trim(); else delete s.welcome;
       if (isChecked("optPass")) {
         s.optPass = true;
         s.loginName = elements.loginName.value.trim();
