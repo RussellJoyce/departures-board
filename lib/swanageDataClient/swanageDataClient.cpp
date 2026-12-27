@@ -362,6 +362,7 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
     js->lastResultMessage[0] = '\0';
 
     // Reset the counters
+    xStation->nextService = 0;
     xStation->numServices = 0;
     addedStopLocation = false;
     numStoppingPoints = 0;
@@ -503,11 +504,7 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
         strcpy(xStation->service[i].sortTime, xStation->service[i].sTime);
     }
 
-    // Sort the services by actual departure time
-    size_t arraySize = xStation->numServices;
-    std::sort(xStation->service, xStation->service + arraySize, compareTimes);
-
-    int bottomOfList = xStation->numServices;
+    // Filter out any services that have already departed
     struct tm nowtime;
     getLocalTime(&nowtime);
     char timenow[6];
@@ -516,14 +513,19 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
     for (int i = 0; i < xStation->numServices; ++i)
     {
         xStation->service[i].sortOrder = i;
+        if (timeDiff(xStation->service[i].sortTime, timenow) < 0)
+        {
+            xStation->nextService = i + 1;
+            Serial.printf("Skipping service %d at %s as it departed before %s\n", i, xStation->service[i].sortTime, timenow);
+        }
+        else
+        {
+            Serial.printf("Not skipping service %d at %s as it departs after %s\n", i, xStation->service[i].sortTime, timenow);
+        }
     }
 
-    // Resort the services
-    std::sort(xStation->service, xStation->service + arraySize, [](const auto &a, const auto &b)
-              { return a.sortOrder < b.sortOrder; });
-
-    if (strlen(xStation->service[0].calling) + 1 < MAXCALLINGSIZE)
-        strcat(xStation->service[0].calling, ".");
+    if (strlen(xStation->service[xStation->nextService].calling) + 1 < MAXCALLINGSIZE)
+        strcat(xStation->service[xStation->nextService].calling, ".");
 
     sanitiseData();
 
@@ -539,9 +541,9 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
         }
         else
         {
-            if (strcmp(station->calling, xStation->service[0].calling))
+            if (strcmp(station->calling, xStation->service[xStation->nextService].calling))
                 noUpdate = false;
-            for (int i = 0; i < xStation->numServices; ++i)
+            for (int i = xStation->nextService; i < xStation->numServices; ++i)
             {
                 if (strcmp(station->service[i].sTime, xStation->service[i].sTime) || strcmp(station->service[i].destination, xStation->service[i].destination))
                 {
@@ -591,15 +593,15 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
 void swanageDataClient::loadDepartures(rdStation *station)
 {
     // copy everything back to the caller's structure
-    station->numServices = xStation->numServices;
+    station->numServices = xStation->numServices - xStation->nextService;
     strcpy(station->location, xStation->location);
-    for (int i = 0; i < xStation->numServices; ++i)
+    for (int i = xStation->nextService, j = 0; i < xStation->numServices; ++i, ++j)
     {
-        strcpy(station->service[i].sTime, xStation->service[i].sTime);
-        strcpy(station->service[i].destination, xStation->service[i].destination);
-        strcpy(station->service[i].serviceId, xStation->service[i].serviceID);
-        strcpy(station->service[i].swanageServiceType, xStation->service[i].serviceType);
-        strlcpy(station->service[i].opco, xStation->service[i].serviceOperator, sizeof(station->service[0].opco));
+        strcpy(station->service[j].sTime, xStation->service[i].sTime);
+        strcpy(station->service[j].destination, xStation->service[i].destination);
+        strcpy(station->service[j].serviceId, xStation->service[i].serviceID);
+        strcpy(station->service[j].swanageServiceType, xStation->service[i].serviceType);
+        strlcpy(station->service[j].opco, xStation->service[i].serviceOperator, sizeof(station->service[0].opco));
         // Clear unused fields
         station->service[i].destinationCrs[0] = '\0';
         station->service[i].via[0] = '\0';
@@ -618,8 +620,8 @@ void swanageDataClient::loadDepartures(rdStation *station)
     }
     if (xStation->numServices)
     {
-        strcpy(station->calling, xStation->service[0].calling);
-        strcpy(station->origin, xStation->service[0].origin);
+        strcpy(station->calling, xStation->service[xStation->nextService].calling);
+        strcpy(station->origin, xStation->service[xStation->nextService].origin);
     }
     else
     {
@@ -652,23 +654,17 @@ void swanageDataClient::deleteService(int x)
     xStation->numServices--;
 }
 
-int swanageDataClient::timeDiff(const char *scheduled, const char *actual)
+int swanageDataClient::timeDiff(const char *a, const char *b)
 {
-    int h_scheduled, m_scheduled;
-    int h_actual, m_actual;
+    int hr_a, min_a;
+    int hr_b, min_b;
 
-    sscanf(scheduled, "%d:%d", &h_scheduled, &m_scheduled);
-    sscanf(actual, "%d:%d", &h_actual, &m_actual);
+    sscanf(a, "%d:%d", &hr_a, &min_a);
+    sscanf(b, "%d:%d", &hr_b, &min_b);
 
-    int mins_scheduled = (h_scheduled * 60) + m_scheduled;
-    int mins_actual = (h_actual * 60) + m_actual;
-    int diff = mins_scheduled - mins_actual;
-
-    // Handle midnight wrap-around
-    if (diff > 720)
-        diff -= 1440;
-    else if (diff < -720)
-        diff += 1440;
+    int mins_a = (hr_a * 60) + min_a;
+    int mins_b = (hr_b * 60) + min_b;
+    int diff = mins_a - mins_b;
 
     return diff;
 }

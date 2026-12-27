@@ -141,6 +141,7 @@ struct rdService {
 
   struct swanageStation {
     char location[MAXLOCATIONSIZE];
+    int nextService;
     int numServices;
     swanageService service[MAXBOARDSERVICES];
   };
