@@ -320,6 +320,7 @@ static bool usePassword = false;           // Password protect the web config?
 static char loginName[17];                 // Web inteface username
 static char loginPass[17];                 // Web interface password
 static char currentServiceId[MAXSERVICEIDSIZE] = ""; // Stores the service ID of the currently announced service
+static char welcome[46] = "";              // Custom welcome message
 
 // WiFi Manager status
 static bool wifiConfigured = false;        // Has WiFi Manager used the captive portal
@@ -1560,6 +1561,7 @@ void loadConfig(bool coldBoot = false, boardModes requestedMode = MODE_LOADCONFI
         if (settings["swanageId"].is<const char*>() && strlen(settings["swanageId"])) swanageIsSet = true; else swanageIsSet = false;
 
         if (settings["hostname"].is<const char*>())   strlcpy(hostname, settings["hostname"], sizeof(hostname));
+        if (settings["welcome"].is<const char*>())    strlcpy(welcome, settings["welcome"], sizeof(welcome));
         if (settings["wsdlHost"].is<const char*>())   strlcpy(wsdlHost, settings["wsdlHost"], sizeof(wsdlHost));
         if (settings["wsdlAPI"].is<const char*>())    strlcpy(wsdlAPI, settings["wsdlAPI"], sizeof(wsdlAPI));
         if (settings["enableAudio"].is<bool>())       enableAudioAnnouncements = settings["enableAudio"];
@@ -4512,7 +4514,12 @@ void setup(void) {
   if (flipScreen) u8g2.setFlipMode(1);
   u8g2.clearBuffer();
   u8g2.drawXBM(81,0,gadeclogo_width,gadeclogo_height,gadeclogo_bits);
-  centreText(notice.c_str(),48);
+  if (welcome[0] != '\0') {
+    centreText(welcome,48);
+  }
+  else {
+    centreText(notice.c_str(),48);
+  }
   u8g2.sendBuffer();
   delay(2800);
   // Check for presence of audio hardware
