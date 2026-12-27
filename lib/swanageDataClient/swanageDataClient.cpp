@@ -856,6 +856,16 @@ void swanageDataClient::value(const char *value)
                 // This should mark the end of this service, so check if we need to keep it and add it to the list
                 if (xStation->numServices < MAXBOARDSERVICES)
                 {
+                    // Use the service type as the "destination" for special services, and the "destination" as the only calling point
+                    if (xStation->service[id].specialService)
+                    {
+                        if (numStoppingPoints == 0)
+                        {
+                            strlcpy(xStation->service[id].calling, xStation->service[id].destination, sizeof(xStation->service[0].calling));
+                            numStoppingPoints = 1;
+                        }
+                        strlcpy(xStation->service[id].destination, xStation->service[id].serviceType, sizeof(xStation->service[0].destination));
+                    }
                     // If there are multiple stopping points, insert the "and" prior to the final destination
                     if (numStoppingPoints > 1 && endCAL != nullptr && strlen(xStation->service[id].calling) + 5 < sizeof(xStation->service[0].calling))
                     {
@@ -866,11 +876,6 @@ void swanageDataClient::value(const char *value)
                     else if (numStoppingPoints == 1 && strlen(xStation->service[id].calling) + 5 < sizeof(xStation->service[0].calling))
                     {
                         strcat(xStation->service[id].calling, " only");
-                    }
-                    // Use the service type as the "destination" for special services
-                    if (xStation->service[id].specialService)
-                    {
-                        strlcpy(xStation->service[id].destination, xStation->service[id].serviceType, sizeof(xStation->service[0].destination));
                     }
                     xStation->numServices++;
                     id++;
