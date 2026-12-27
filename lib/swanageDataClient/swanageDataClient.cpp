@@ -388,6 +388,13 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
     id = 0;
     stcp[0] = '\0';
 
+    struct tm now;
+    getLocalTime(&now);
+    char currentDate[11];
+    sprintf(currentDate, "%04d/%02d/%02d", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday);
+    char currentTime[6];
+    sprintf(currentTime, "%02d:%02d", now.tm_hour, now.tm_min);
+
     WiFiClientSecure httpsClient;
     httpsClient.setInsecure();
     httpsClient.setTimeout(8000);
@@ -405,10 +412,10 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
         return UPD_NO_RESPONSE;
     }
 
+    Serial.printf("Fetching data from https://%s%s%s/%s.json\n", apiHost, timetableApi, currentDate, stationId);
+
     int reqRows = MAXBOARDSERVICES;
-    // TODO: Use real date
-    String currentDate = "2026/12/24";
-    String data = "GET " + String(timetableApi) + currentDate + "/" + String(stationId) + ".json";
+    String data = "GET " + String(timetableApi) + String(currentDate) + "/" + String(stationId) + ".json";
     data += (" HTTP/1.0\r\nHost: ") + String(apiHost) + "\r\nConnection: close\r\n\r\n";
     httpsClient.print(data);
     retryCounter = 0;
@@ -505,22 +512,17 @@ int swanageDataClient::fetchDepartures(rdStation *station, const char *stationId
     }
 
     // Filter out any services that have already departed
-    struct tm nowtime;
-    getLocalTime(&nowtime);
-    char timenow[6];
-    sprintf(timenow, "%02d:%02d", nowtime.tm_hour, nowtime.tm_min);
-
     for (int i = 0; i < xStation->numServices; ++i)
     {
         xStation->service[i].sortOrder = i;
-        if (timeDiff(xStation->service[i].sortTime, timenow) < 0)
+        if (timeDiff(xStation->service[i].sortTime, currentTime) < 0)
         {
             xStation->nextService = i + 1;
-            Serial.printf("Skipping service %d at %s as it departed before %s\n", i, xStation->service[i].sortTime, timenow);
+            Serial.printf("Skipping service %d at %s as it departed before %s\n", i, xStation->service[i].sortTime, currentTime);
         }
         else
         {
-            Serial.printf("Not skipping service %d at %s as it departs after %s\n", i, xStation->service[i].sortTime, timenow);
+            Serial.printf("Not skipping service %d at %s as it departs after %s\n", i, xStation->service[i].sortTime, currentTime);
         }
     }
 
