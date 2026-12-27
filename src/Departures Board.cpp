@@ -2850,18 +2850,6 @@ void updateSwanageDepartures() {
   if (station.numServices > maxRailServices) station.numServices = maxRailServices;
 }
 
-void waitForFirstSwanageLoad() {
-  // Wait for the first data load
-  while (!fetchComplete) {
-    delay(250);
-    if (startupProgressPercent<95 && dataLoadFailure < MAX_IGNORED_ERRORS) {
-      startupProgressPercent+=5;
-      drawProgressBar(startupProgressPercent);
-    }
-  }
-  if (dataLoadFailure < MAX_IGNORED_ERRORS) drawProgressBar(100);
-}
-
 /*
  * Web GUI functions
  */
